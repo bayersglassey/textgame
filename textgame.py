@@ -57,16 +57,16 @@ class Location:
                 print(f"Moved from {self} to {link}!")
                 return self.move_to(link.location)
         else:
-            self.unrecognized(cmd)
+            return self.unrecognized(cmd)
         return self
 
     def unrecognized(self, cmd):
         print("I'm not sure what you mean.")
+        return self
 
 
-class Door(Location):
+class Interactor(Location):
 
-    open = False
     previous_location = None
 
     def describe(self):
@@ -75,14 +75,8 @@ class Door(Location):
         print(f"You came here from: {self.previous_location}")
 
     def describe_links(self):
-        if self.open:
-            print("  * Close")
-        else:
-            print("  * Open")
-        if self.open:
-            super().describe_links()
-        else:
-            print(f"  * {self.previous_location}")
+        super().describe_links()
+        print(f"  * {self.previous_location}")
 
     def move_from(self, other):
 
@@ -91,6 +85,28 @@ class Door(Location):
         self.previous_location = other
 
         return self
+
+    def do(self, cmd):
+        if cmd == self.previous_location.title.lower():
+            return self.previous_location
+        return super().do(cmd)
+
+
+class Door(Interactor):
+
+    open = False
+
+    def describe_links(self):
+        # Don't use super(), specifically we skip over Interactor
+        # (because it would show self.links even if we are closed)
+        if self.open:
+            print("  * Close")
+        else:
+            print("  * Open")
+        if self.open:
+            Location.describe_links(self)
+        else:
+            print(f"  * {self.previous_location}")
 
     def do(self, cmd):
         if cmd == 'open':
@@ -112,8 +128,6 @@ class Door(Location):
                 return super().do(cmd)
             elif cmd == self.previous_location.title.lower():
                 return self.previous_location
-            else:
-                self.unrecognized(cmd)
 
 
 kitchen = Location('Kitchen', 'A cozy little place.')

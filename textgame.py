@@ -36,6 +36,19 @@ class Location:
         self.links.append(Link(other, self_title))
         other.links.append(Link(self, other_title))
 
+    def find_link(self, other):
+        for link in self.links:
+            if link.location is other:
+                return link
+        return None
+
+    def remove_link(self, other):
+        link = self.find_link(other)
+        if link is not None:
+            self.links.remove(link)
+            return link
+        return None
+
     def describe(self):
         if self.description is not None:
             print()
@@ -92,6 +105,20 @@ class Interactor(Location):
         return super().do(cmd)
 
 
+class Item(Interactor):
+
+    def describe_links(self):
+        super().describe_links()
+        print(f"  * Take")
+
+    def do(self, cmd):
+        if cmd == 'take':
+            self.previous_location.remove_link(self)
+            print("Ok, taken!")
+            return self.previous_location
+        return super().do(cmd)
+
+
 class Door(Interactor):
 
     open = False
@@ -144,14 +171,18 @@ porch_stairs = Location('Stairs', 'A few stairs leading down from the porch. '
 porch_gate = Door('Gate', 'A gate between the porch and the driveway.')
 driveway = Location('Driveway', 'A smallish driveway, sloping down to the front street. '
     'A grey car is here.')
+plum = Item('Plum', 'There is a bluish-purple plum here.')
+fig = Item('Fig', 'There is a little fig here.')
 
 kitchen.add_bilink(porch1)
-porch1.add_bilink(porch2, 'To yard')
+porch1.add_bilink(porch2, 'Yard')
 porch1.add_bilink(porch_stairs)
 porch_stairs.add_bilink(porch_gate)
 porch_gate.add_bilink(driveway)
 porch2.add_bilink(patio)
 porch2.add_bilink(yard1)
+yard1.add_link(plum)
+yard1.add_link(fig)
 
 
 def print_title(title):

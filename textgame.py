@@ -29,6 +29,9 @@ class Location:
     def __repr__(self):
         return f"{self.__class__.__name__}({self.title})"
 
+    def child_of(self, other):
+        return self is other
+
     def add_link(self, other, title=None):
         self.links.append(Link(other, title))
 
@@ -64,7 +67,7 @@ class Location:
     def move_from(self, other):
         return self
 
-    def do(self, cmd):
+    def do(self, cmd, actor):
         for link in self.links:
             if cmd.lower() == link.title.lower():
                 print(f"Moved from {self} to {link}!")
@@ -82,14 +85,16 @@ class Interactor(Location):
 
     previous_location = None
 
-    def describe(self):
-        super().describe()
-        print()
-        print(f"You came here from: {self.previous_location}")
+    def child_of(self, other):
+        if self is other:
+            return True
+        if self.previous_location is not None:
+            return self.previous_location.child_of(other)
+        return False
 
     def describe_links(self):
         super().describe_links()
-        print(f"  * {self.previous_location}")
+        print(f"  * Back (to: {self.previous_location})")
 
     def move_from(self, other):
 
@@ -99,24 +104,47 @@ class Interactor(Location):
 
         return self
 
-    def do(self, cmd):
-        if cmd == self.previous_location.title.lower():
+    def do(self, cmd, actor):
+        if cmd == 'back' or cmd == self.previous_location.title.lower():
             return self.previous_location
-        return super().do(cmd)
+        return super().do(cmd, actor)
 
 
 class Item(Interactor):
 
+    taken = False
+
     def describe_links(self):
         super().describe_links()
-        print(f"  * Take")
+        if self.taken:
+            print(f"  * Drop")
+        else:
+            print(f"  * Take")
 
-    def do(self, cmd):
-        if cmd == 'take':
-            self.previous_location.remove_link(self)
-            print("Ok, taken!")
-            return self.previous_location
-        return super().do(cmd)
+    def do(self, cmd, actor):
+        if cmd == 'drop':
+            if not self.taken:
+                print("Already dropped!")
+                return self
+            else:
+                # HACK: we assume we're in actor.inventory
+                # (that is, that self.previous_location is actor.inventory)
+                actor.inventory.previous_location.add_link(self)
+                actor.inventory.remove_link(self)
+                self.taken = False
+                print("Ok, dropped!")
+                return self.previous_location
+        elif cmd == 'take':
+            if self.taken:
+                print("Already taken!")
+                return self
+            else:
+                self.previous_location.remove_link(self)
+                actor.inventory.add_link(self)
+                self.taken = True
+                print("Ok, taken!")
+                return self.previous_location
+        return super().do(cmd, actor)
 
 
 class Door(Interactor):
@@ -135,7 +163,7 @@ class Door(Interactor):
         else:
             print(f"  * {self.previous_location}")
 
-    def do(self, cmd):
+    def do(self, cmd, actor):
         if cmd == 'open':
             if self.open:
                 print("Already open!")
@@ -152,9 +180,26 @@ class Door(Interactor):
             return self
         else:
             if self.open:
-                return super().do(cmd)
+                return super().do(cmd, actor)
             elif cmd == self.previous_location.title.lower():
                 return self.previous_location
+
+
+class Inventory(Interactor):
+    pass
+
+
+class Actor:
+
+    def __init__(self, title):
+        self.title = title
+        self.inventory = Inventory("Inventory", f"The inventory of: {title}")
+
+    def __str__(self):
+        return self.title
+
+    def __repr__(self):
+        return f"{self.__class__.__name__}({self.title})"
 
 
 kitchen = Location('Kitchen', 'A cozy little place.')
@@ -203,6 +248,8 @@ if __name__ == '__main__':
     opts = parse_args()
 
     location = kitchen
+    actor = Actor('Someone')
+
     while True:
         print()
         print_title(location.title)
@@ -211,7 +258,11 @@ if __name__ == '__main__':
         print("Exits:")
         location.describe_links()
         print()
-        cmd = input("Your command (or \"quit\")? ")
+        cmd = input("Your command? ")
         if cmd == 'quit':
             break
-        location = location.do(cmd)
+        elif cmd in ('i', 'inventory') and not location.child_of(actor.inventory):
+            actor.inventory.move_from(location)
+            location = actor.inventory
+        else:
+            location = location.do(cmd, actor)

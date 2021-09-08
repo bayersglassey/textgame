@@ -3,6 +3,11 @@ import sys
 from argparse import ArgumentParser
 
 
+class BadInput(Exception):
+    """Indicates bad user input, e.g. parse error, or naming a location which
+    doesn't exist, etc."""
+
+
 class Link:
 
     def __init__(self, location, title=None):
@@ -52,14 +57,22 @@ class Location:
             return link
         return None
 
+    def get_links(self):
+        # We copy the list of links so that subclasses overriding this method
+        # can modify the list.
+        return self.links.copy()
+
+    def get_actions(self):
+        # Return a list of "actions" -- strings to be displayed, which look
+        # like links, but are actually references to methods of this class,
+        # to be run when that action is selected by user.
+        # See also: action
+        return []
+
     def describe(self):
         if self.description is not None:
             print()
             print(self.description)
-
-    def describe_links(self):
-        for link in self.links:
-            print(f"  * {link}")
 
     def move_to(self, other):
         return other.move_from(self)
@@ -67,18 +80,13 @@ class Location:
     def move_from(self, other):
         return self
 
-    def do(self, cmd, actor):
-        for link in self.links:
-            if cmd.lower() == link.title.lower():
-                print(f"Moved from {self} to {link}!")
-                return self.move_to(link.location)
-        else:
-            return self.unrecognized(cmd)
-        return self
+    def action(self, cmd, actor):
+        method = getattr(self, "do_" + cmd)
+        return method(actor)
 
     def unrecognized(self, cmd):
         print("I'm not sure what you mean.")
-        return self
+        raise BadInput("Unrecognized command")
 
 
 class Interactor(Location):
@@ -92,10 +100,6 @@ class Interactor(Location):
             return self.previous_location.child_of(other)
         return False
 
-    def describe_links(self):
-        super().describe_links()
-        print(f"  * Back (to: {self.previous_location})")
-
     def move_from(self, other):
 
         # HACK!..
@@ -104,85 +108,83 @@ class Interactor(Location):
 
         return self
 
-    def do(self, cmd, actor):
-        if cmd == 'back' or cmd == self.previous_location.title.lower():
-            return self.previous_location
-        return super().do(cmd, actor)
+    def describe(self):
+        super().describe()
+        print()
+        print(f"Previous location: {self.previous_location}")
+
+    def get_actions(self):
+        actions = super().get_actions()
+        actions.append("Back")
+        return actions
+
+    def do_back(self, actor):
+        return self.previous_location
 
 
 class Item(Interactor):
 
     taken = False
 
-    def describe_links(self):
-        super().describe_links()
-        if self.taken:
-            print(f"  * Drop")
-        else:
-            print(f"  * Take")
+    def get_actions(self):
+        actions = super().get_actions()
+        actions.append("Drop" if self.taken else "Take")
+        return actions
 
-    def do(self, cmd, actor):
-        if cmd == 'drop':
-            if not self.taken:
-                print("Already dropped!")
-                return self
-            else:
-                # HACK: we assume we're in actor.inventory
-                # (that is, that self.previous_location is actor.inventory)
-                actor.inventory.previous_location.add_link(self)
-                actor.inventory.remove_link(self)
-                self.taken = False
-                print("Ok, dropped!")
-                return self.previous_location
-        elif cmd == 'take':
-            if self.taken:
-                print("Already taken!")
-                return self
-            else:
-                self.previous_location.remove_link(self)
-                actor.inventory.add_link(self)
-                self.taken = True
-                print("Ok, taken!")
-                return self.previous_location
-        return super().do(cmd, actor)
+    def do_drop(self, actor):
+        if not self.taken:
+            print("Already dropped!")
+            return self
+        else:
+            # HACK: we assume we're in actor.inventory
+            # (that is, that self.previous_location is actor.inventory)
+            actor.inventory.previous_location.add_link(self)
+            actor.inventory.remove_link(self)
+            self.taken = False
+            print("Ok, dropped!")
+            return self.previous_location
+
+    def do_take(self, actor):
+        if self.taken:
+            print("Already taken!")
+            return self
+        else:
+            self.previous_location.remove_link(self)
+            actor.inventory.add_link(self)
+            self.taken = True
+            print("Ok, taken!")
+            return self.previous_location
 
 
 class Door(Interactor):
 
     open = False
 
-    def describe_links(self):
-        # Don't use super(), specifically we skip over Interactor
-        # (because it would show self.links even if we are closed)
+    def get_links(self):
         if self.open:
-            print("  * Close")
-        else:
-            print("  * Open")
-        if self.open:
-            Location.describe_links(self)
-        else:
-            print(f"  * {self.previous_location}")
+            return super().get_links()
+        return []
 
-    def do(self, cmd, actor):
-        if cmd == 'open':
-            if self.open:
-                print("Already open!")
-            else:
-                print("Ok, opened!")
-                self.open = True
-            return self
-        elif cmd == 'close':
-            if not self.open:
-                print("Already closed!")
-            else:
-                print("Ok, closed!")
-                self.open = False
-            return self
+    def get_actions(self):
+        actions = super().get_actions()
+        actions.append("Close" if self.open else "Open")
+        return actions
+
+    def do_open(self, actor):
+        if self.open:
+            print("Already open!")
         else:
-            if self.open:
-                return super().do(cmd, actor)
-            elif cmd == self.previous_location.title.lower():
-                return self.previous_location
+            print("Ok, opened!")
+            self.open = True
+        return self
+
+    def do_close(self, actor):
+        if not self.open:
+            print("Already closed!")
+        else:
+            print("Ok, closed!")
+            self.open = False
+        return self
 
 
 class Inventory(Interactor):
@@ -250,19 +252,67 @@ if __name__ == '__main__':
     location = kitchen
     actor = Actor('Someone')
 
-    while True:
+    quit = False
+    while not quit:
+        links = location.get_links()
+        actions = location.get_actions()
+
+        # Display location's description
         print()
         print_title(location.title)
         location.describe()
-        print()
-        print("Exits:")
-        location.describe_links()
-        print()
-        cmd = input("Your command? ")
-        if cmd == 'quit':
-            break
-        elif cmd in ('i', 'inventory') and not location.child_of(actor.inventory):
-            actor.inventory.move_from(location)
-            location = actor.inventory
-        else:
-            location = location.do(cmd, actor)
+        if links:
+            print()
+            print("Exits:")
+            for link in links:
+                print(f"  * {link}")
+        if actions:
+            print()
+            print("Actions:")
+            for action in actions:
+                print(f"  * {action}")
+
+        # Parse a command
+        # (As many times as it takes to get a legal one)
+        get_a_command = True
+        while get_a_command:
+
+            # Set to True to continue the loop
+            get_a_command = False
+
+            print()
+            cmd = input("Your command? ")
+
+            if cmd == 'quit':
+                quit = True
+                break
+
+            if cmd in ('i', 'inventory'):
+                if location.child_of(actor.inventory):
+                    print("Already in the inventory.")
+                    get_a_command = True
+                    continue
+                actor.inventory.move_from(location)
+                location = actor.inventory
+                break
+
+            try:
+                # This is our "parser".
+                # Except it doesn't actually do any parsing...
+                # It just matches user's entered command against links
+                # and actions.
+                for action in actions:
+                    if cmd == action.lower():
+                        location = location.action(cmd, actor)
+                        break
+                else:
+                    for link in links:
+                        if cmd.lower() == link.title.lower():
+                            print(f"Moved from {location} to {link}!")
+                            location = location.move_to(link.location)
+                            break
+                    else:
+                        print("I'm not sure what you mean.")
+                        raise BadInput("Unrecognized command")
+            except BadInput:
+                get_a_command = True

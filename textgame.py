@@ -2,6 +2,24 @@ import sys
 from argparse import ArgumentParser
 
 
+def location(title, description=None):
+    """Decorator for use with subclasses of Location.
+    Usage:
+
+        @location('My Room')
+        class my_room(Location):
+            pass
+
+        assert instanceof(my_room, Location)
+
+    ...the purpose being to allow easily creating instances of Location
+    and overriding its methods at the same time."""
+
+    def _location(cls):
+        return cls(title, description)
+    return _location
+
+
 class BadInput(Exception):
     """Indicates bad user input, e.g. parse error, or naming a location which
     doesn't exist, etc."""
@@ -20,6 +38,7 @@ class Link:
         return f"{self.__class__.__name__}({self.location})"
 
 
+class WrappedLocation(Location):
 class Location:
 
     def __init__(self, title='Location', description=None):

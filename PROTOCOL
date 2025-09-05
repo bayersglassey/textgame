@@ -1,0 +1,13 @@
+
+We're trying to make a text game (or a system for text games).
+
+What is the protocol of a text game? It's basically request/response.
+
+What are the format of request and response?
+We could choose to have them both be arbitrary strings of text.
+That's easily implemented as stdin/stdout.
+However, I think it's nicer to think of it more like REST, where each response
+encodes within it a set of possible subsequent requests (i.e. links).
+And indeed, there are text game systems built around this, e.g. Twine.
+
+
